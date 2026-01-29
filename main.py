@@ -8,7 +8,8 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QPushButton,
                              QFileDialog, QMessageBox,
                              QInputDialog,
                              QHBoxLayout, QAction, QSplitter,
-                             QSizePolicy, QMenu, QSystemTrayIcon, QDialog)
+                             QSizePolicy, QMenu, QSystemTrayIcon, QDialog,
+                             QCheckBox)
 from PyQt5.QtCore import Qt, QSettings
 from PyQt5.QtGui import QIcon
 from pynput import keyboard
@@ -22,7 +23,8 @@ from constants import (
     APP_NAME, DEFAULT_GROUP_NAME, LOGO_PATH,
     SUPPORTED_AUDIO_FORMATS, AUDIO_FILE_FILTER,
     WINDOW_SIZE, TRAY_MESSAGE_DURATION,
-    VBCABLE_DEVICE_NAME
+    VBCABLE_DEVICE_NAME, VBCABLE_DOWNLOAD_URL,
+    VIRTUAL_OUTPUT_TOOLTIP_NO_DEVICE
 )
 
 log = logging.getLogger(__name__)
@@ -110,11 +112,15 @@ class MusicPlayerApp(QMainWindow):
         self.device_combo = QComboBox()
         self.refresh_audio_devices()
 
+        self.virtual_output_checkbox = QCheckBox("启用虚拟输出")
+        self.virtual_output_checkbox.stateChanged.connect(self.on_virtual_output_changed)
+
         self.play_btn = QPushButton("播放")
         self.play_btn.clicked.connect(self.play_selected_music)
 
         control_layout.addWidget(QLabel("播放设备:"))
         control_layout.addWidget(self.device_combo)
+        control_layout.addWidget(self.virtual_output_checkbox)
         control_layout.addWidget(self.play_btn)
 
         main_layout = QVBoxLayout()
@@ -525,19 +531,28 @@ class MusicPlayerApp(QMainWindow):
         return None
 
     def load_settings(self):
-        # 加载设备选择
         for i in range(self.device_combo.count()):
             if self.device_combo.itemData(i) == self.last_device_id:
                 self.device_combo.setCurrentIndex(i)
                 break
 
-        # 加载分组和音乐文件
-        self.group_widget.load_groups(self.settings)
+        self.vbcable_device_id = self.detect_vbcable()
+        if self.vbcable_device_id is not None:
+            self.virtual_output_checkbox.setEnabled(True)
+            self.virtual_output_checkbox.setToolTip("将音频同时输出到 VB-Cable 虚拟设备")
+        else:
+            self.virtual_output_checkbox.setEnabled(False)
+            self.virtual_output_checkbox.setToolTip(
+                f"{VIRTUAL_OUTPUT_TOOLTIP_NO_DEVICE}\n下载地址: {VBCABLE_DOWNLOAD_URL}"
+            )
 
-        # 加载快捷键设置
+        virtual_output = self.settings.get("virtual_output_enabled", False)
+        self.virtual_output_enabled = virtual_output and (self.vbcable_device_id is not None)
+        self.virtual_output_checkbox.setChecked(self.virtual_output_enabled)
+
+        self.group_widget.load_groups(self.settings)
         self.music_list_widget.load_hotkeys(self.settings)
 
-        # 重新创建快捷键
         for hotkey, music_path in self.music_list_widget.hotkeys.items():
             self.shortcuts[hotkey] = music_path
 
@@ -548,6 +563,10 @@ class MusicPlayerApp(QMainWindow):
         if groups:
             self.group_widget.group_list.setCurrentRow(0)
             self.on_group_selected(groups[0])
+
+    def on_virtual_output_changed(self, state):
+        self.virtual_output_enabled = (state == Qt.Checked)
+        self.settings.set("virtual_output_enabled", self.virtual_output_enabled, save_immediately=True)
 
     def save_settings(self):
         # 保存设备设置
