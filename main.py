@@ -2,6 +2,7 @@ import sys
 import os
 import sounddevice as sd
 import soundfile as sf
+import numpy as np
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QPushButton,
                              QVBoxLayout, QWidget, QLabel, QComboBox,
                              QFileDialog, QMessageBox,
@@ -35,6 +36,8 @@ class MusicPlayerApp(QMainWindow):
         self.last_device_id = self.settings.get("last_device_id", sd.default.device[0])
         self.vbcable_device_id = None
         self.stream = None
+        self.virtual_stream = None
+        self.virtual_output_enabled = False
         self.current_frame = 0
         self.data = None
         self.samplerate = None
@@ -384,39 +387,90 @@ class MusicPlayerApp(QMainWindow):
             if len(self.data.shape) == 1:
                 self.data = self.data.reshape(-1, 1)
 
-            # 定义回调函数
-            def callback(outdata, frames, time, status):
-                if status:
-                    print(status)
-
-                chunksize = min(len(self.data) - self.current_frame, frames)
-                outdata[:chunksize] = self.data[self.current_frame:self.current_frame + chunksize]
-
-                if chunksize < frames:
-                    outdata[chunksize:] = 0
-                    raise sd.CallbackStop
-
-                self.current_frame += chunksize
-
-            # 开始播放
-            self.stream = sd.OutputStream(
-                device=device_id,
-                samplerate=self.samplerate,
-                channels=self.data.shape[1],
-                callback=callback,
-                finished_callback=self.playback_finished
-            )
-
-            self.stream.start()
-
-            # 更新按钮状态
-            self.play_btn.setText("停止")
-            self.play_btn.clicked.disconnect()
-            self.play_btn.clicked.connect(self.stop_music)
+            # 双流播放模式：同时输出到主设备和 VB-Cable
+            if self.virtual_output_enabled and self.vbcable_device_id is not None:
+                try:
+                    # 确保立体声（VB-Cable 要求）
+                    if self.data.shape[1] == 1:
+                        self.data = np.tile(self.data, (1, 2))
+                    
+                    channels = 2
+                    chunk_size = 1024
+                    
+                    # 使用阻塞式写入的双流播放
+                    def dual_stream_playback():
+                        try:
+                            with sd.OutputStream(device=device_id, samplerate=self.samplerate, channels=channels) as primary_stream, \
+                                 sd.OutputStream(device=self.vbcable_device_id, samplerate=self.samplerate, channels=channels) as virtual_stream:
+                                
+                                for i in range(0, len(self.data), chunk_size):
+                                    chunk = self.data[i:i+chunk_size]
+                                    
+                                    # 并行写入两个流
+                                    t1 = threading.Thread(target=primary_stream.write, args=(chunk,))
+                                    t2 = threading.Thread(target=virtual_stream.write, args=(chunk,))
+                                    t1.start()
+                                    t2.start()
+                                    t1.join()
+                                    t2.join()
+                        except Exception as e:
+                            print(f"双流播放错误: {e}")
+                        finally:
+                            # 播放完成后的清理
+                            self.playback_finished()
+                    
+                    # 在后台线程中执行双流播放
+                    playback_thread = threading.Thread(target=dual_stream_playback, daemon=True)
+                    playback_thread.start()
+                    
+                    # 更新按钮状态
+                    self.play_btn.setText("停止")
+                    self.play_btn.clicked.disconnect()
+                    self.play_btn.clicked.connect(self.stop_music)
+                    
+                except Exception as e:
+                    print(f"虚拟输出失败，降级到单设备播放: {e}")
+                    # 降级到单设备播放
+                    self._play_single_device(device_id)
+            else:
+                # 单设备播放模式（保留原有逻辑）
+                self._play_single_device(device_id)
 
         except Exception as e:
             QMessageBox.critical(self, "错误", f"播放音乐时出错:\n{str(e)}")
             self.current_playing = None
+    
+    def _play_single_device(self, device_id):
+        """单设备播放（使用 callback 模式）"""
+        # 定义回调函数
+        def callback(outdata, frames, time, status):
+            if status:
+                print(status)
+
+            chunksize = min(len(self.data) - self.current_frame, frames)
+            outdata[:chunksize] = self.data[self.current_frame:self.current_frame + chunksize]
+
+            if chunksize < frames:
+                outdata[chunksize:] = 0
+                raise sd.CallbackStop
+
+            self.current_frame += chunksize
+
+        # 开始播放
+        self.stream = sd.OutputStream(
+            device=device_id,
+            samplerate=self.samplerate,
+            channels=self.data.shape[1],
+            callback=callback,
+            finished_callback=self.playback_finished
+        )
+
+        self.stream.start()
+
+        # 更新按钮状态
+        self.play_btn.setText("停止")
+        self.play_btn.clicked.disconnect()
+        self.play_btn.clicked.connect(self.stop_music)
 
     def playback_finished(self):
         # 播放完成后的回调
@@ -434,10 +488,18 @@ class MusicPlayerApp(QMainWindow):
             self.current_frame = 0
             self.current_playing = None
 
-            # 更新按钮状态
-            self.play_btn.setText("播放")
-            self.play_btn.clicked.disconnect()
-            self.play_btn.clicked.connect(self.play_selected_music)
+        if self.virtual_stream is not None:
+            try:
+                self.virtual_stream.stop()
+                self.virtual_stream.close()
+            except:
+                pass
+            self.virtual_stream = None
+
+        # 更新按钮状态
+        self.play_btn.setText("播放")
+        self.play_btn.clicked.disconnect()
+        self.play_btn.clicked.connect(self.play_selected_music)
 
     def refresh_audio_devices(self):
         self.device_combo.clear()
