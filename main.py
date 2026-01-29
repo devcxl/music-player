@@ -9,14 +9,20 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QPushButton,
                              QHBoxLayout, QAction, QSplitter,
                              QSizePolicy, QMenu, QSystemTrayIcon, QDialog)
 from PyQt5.QtCore import Qt, QSettings
-import sys
 from PyQt5.QtGui import QIcon
 from pynput import keyboard
 import threading
 import logging
+from setting import AppSettings
 import utils
 from components.group import MusicGroupWidget
 from components.list import MusicListWidget
+from constants import (
+    APP_NAME, DEFAULT_GROUP_NAME, LOGO_PATH,
+    SUPPORTED_AUDIO_FORMATS, AUDIO_FILE_FILTER,
+    WINDOW_SIZE, TRAY_MESSAGE_DURATION,
+    VBCABLE_DEVICE_NAME
+)
 
 log = logging.getLogger(__name__)
 
@@ -25,28 +31,23 @@ class MusicPlayerApp(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        # 初始化设置
-        self.settings = QSettings("MusicPlayer", "HotkeyMusicPlayer")
-        self.last_device_id = self.settings.value(
-            "last_device_id", sd.default.device[0], type=int)
+        self.settings = AppSettings(APP_NAME)
+        self.last_device_id = self.settings.get("last_device_id", sd.default.device[0])
+        self.vbcable_device_id = None
         self.stream = None
         self.current_frame = 0
         self.data = None
         self.samplerate = None
-        self.current_playing = None  # 当前正在播放的音乐路径
-        self.current_group = None    # 当前选中的分组
+        self.current_playing = None
+        self.current_group = None
 
-        # 初始化UI
         self.init_ui()
-        # 初始化快捷键字典
         self.shortcuts = {}
         self.hotkey_listener = None
-        # 加载上次的设置
         self.load_settings()
 
-        # 创建系统托盘图标
         self.tray_icon = QSystemTrayIcon(self)
-        self.tray_icon.setIcon(QIcon(utils.resource_path("assert/logo.png")))
+        self.tray_icon.setIcon(QIcon(utils.resource_path(LOGO_PATH)))
         self.tray_icon.setToolTip("MusicPlayer")
 
         tray_menu = QMenu()
@@ -68,26 +69,20 @@ class MusicPlayerApp(QMainWindow):
 
     def init_ui(self):
         self.setWindowTitle("音乐播放器")
-        # 屏幕居中放置
         screen = QApplication.primaryScreen().geometry()
-        window_width, window_height = 800, 600
+        window_width, window_height = WINDOW_SIZE
         x = (screen.width() - window_width) // 2
         y = (screen.height() - window_height) // 2
         self.setGeometry(x, y, window_width, window_height)
-        # 创建菜单栏
         self.create_menu_bar()
-        # 主窗口部件
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        # 使用QSplitter分割左右布局
         splitter = QSplitter(Qt.Horizontal)
-        # 左侧分组列表
         self.group_widget = MusicGroupWidget()
         self.group_widget.groupSelected.connect(self.on_group_selected)
         self.group_widget.groupDeleted.connect(self.on_group_deleted)
         self.group_widget.requestMoveMusic.connect(
             self.on_move_music_requested)
-        # 右侧音乐列表
         self.music_list_widget = MusicListWidget()
         self.music_list_widget.shortcutRequested.connect(self.set_music_hotkey)
         self.music_list_widget.deleteRequested.connect(
@@ -96,26 +91,22 @@ class MusicPlayerApp(QMainWindow):
             self.on_move_music_requested)
         self.music_list_widget.playRequested.connect(self.play_music)
 
-        # 添加默认分组
         if not self.group_widget.get_all_groups():
-            self.group_widget.add_group("默认分组")
+            self.group_widget.add_group(DEFAULT_GROUP_NAME)
 
         splitter.addWidget(self.group_widget)
         splitter.addWidget(self.music_list_widget)
-        splitter.setStretchFactor(1, 3)  # 右侧占3/4宽度
+        splitter.setStretchFactor(1, 3)
 
-        # 底部控制面板
         control_panel = QWidget()
         control_panel.setSizePolicy(
-            QSizePolicy.Preferred, QSizePolicy.Maximum)  # 限制高度
+            QSizePolicy.Preferred, QSizePolicy.Maximum)
         control_layout = QHBoxLayout()
         control_panel.setLayout(control_layout)
 
-        # 播放设备选择
         self.device_combo = QComboBox()
         self.refresh_audio_devices()
 
-        # 播放/停止按钮
         self.play_btn = QPushButton("播放")
         self.play_btn.clicked.connect(self.play_selected_music)
 
@@ -123,7 +114,6 @@ class MusicPlayerApp(QMainWindow):
         control_layout.addWidget(self.device_combo)
         control_layout.addWidget(self.play_btn)
 
-        # 主布局
         main_layout = QVBoxLayout()
         main_layout.addWidget(splitter)
         main_layout.addWidget(control_panel)
@@ -131,7 +121,6 @@ class MusicPlayerApp(QMainWindow):
 
     def create_menu_bar(self):
         menubar = self.menuBar()
-        # 文件菜单
         file_menu = menubar.addMenu("文件")
         import_music_action = QAction("导入音乐", self)
         import_music_dir_action = QAction("导入文件夹", self)
@@ -144,37 +133,33 @@ class MusicPlayerApp(QMainWindow):
         options = QFileDialog.Options()
         files, _ = QFileDialog.getOpenFileNames(
             self, "选择音乐文件", "",
-            "音频文件 (*.mp3 *.wav *.flac *.ogg *.aiff)",
+            AUDIO_FILE_FILTER,
             options=options
         )
 
         if files:
             if not self.current_group:
-                self.group_widget.add_group("默认分组")
-                self.current_group = "默认分组"
+                self.group_widget.add_group(DEFAULT_GROUP_NAME)
+                self.current_group = DEFAULT_GROUP_NAME
             self.group_widget.groups[self.current_group].extend(files)
             self.music_list_widget.set_music_files(
                 self.group_widget.groups[self.current_group])
-            # 同步更新设置配置
             self.group_widget.save_groups(self.settings)
 
     def import_music_dir(self):
-        # 导入文件夹
         dir_path = QFileDialog.getExistingDirectory(self, "选择音乐文件夹")
         if dir_path:
             group_name = os.path.basename(dir_path)
             music_files = []
 
-            # 扫描文件夹中的音乐文件
             for root, _, files in os.walk(dir_path):
                 for file in files:
-                    if file.lower().endswith(('.mp3', '.wav', '.flac', '.ogg', '.aiff')):
+                    if file.lower().endswith(SUPPORTED_AUDIO_FORMATS):
                         music_files.append(os.path.join(root, file))
 
             if music_files:
                 self.group_widget.add_group(group_name, music_files)
                 self.on_group_selected(group_name)
-        # 同步更新设置配置
         self.group_widget.save_groups(self.settings)
 
     def on_group_selected(self, group_name):
@@ -187,7 +172,6 @@ class MusicPlayerApp(QMainWindow):
             self.current_group = None
             self.music_list_widget.set_music_files([])
 
-        # 删除分组下的音乐快捷键
         if group_name in self.group_widget.groups:
             for music_path in self.group_widget.groups[group_name]:
                 hotkey = self.music_list_widget.get_hotkey_for_music(
@@ -196,7 +180,6 @@ class MusicPlayerApp(QMainWindow):
                     self.shortcuts[hotkey][1].deleteLater()
                     del self.shortcuts[hotkey]
 
-        # 同步更新设置配置
         self.group_widget.save_groups(self.settings)
         self.music_list_widget.save_hotkeys(self.settings)
 
@@ -207,21 +190,17 @@ class MusicPlayerApp(QMainWindow):
                 self.music_list_widget.set_music_files(
                     self.group_widget.groups[self.current_group])
 
-                # 如果这个音乐有快捷键，移除它
-                hotkey = self.music_list_widget.get_hotkey_for_music(
-                    music_path)
+                hotkey = self.music_list_widget.get_hotkey_for_music(music_path)
                 if hotkey and hotkey in self.shortcuts:
                     del self.shortcuts[hotkey]
 
         self.start_global_hotkey_listener()
-        # 同步更新设置配置
         self.group_widget.save_groups(self.settings)
 
     def on_move_music_requested(self, music_path):
         if not self.current_group:
             return
 
-        # 获取所有分组，排除当前分组
         groups = [g for g in self.group_widget.get_all_groups() if g !=
                   self.current_group]
 
@@ -229,7 +208,6 @@ class MusicPlayerApp(QMainWindow):
             QMessageBox.information(self, "提示", "没有其他分组可供移动")
             return
 
-        # 让用户选择目标分组
         group_name, ok = QInputDialog.getItem(
             self, "移动到分组",
             "选择目标分组:",
@@ -237,14 +215,10 @@ class MusicPlayerApp(QMainWindow):
         )
 
         if ok and group_name:
-            # 从当前分组移除
             self.group_widget.groups[self.current_group].remove(music_path)
-            # 添加到目标分组
             self.group_widget.groups[group_name].append(music_path)
-            # 更新当前列表
             self.music_list_widget.set_music_files(
                 self.group_widget.groups[self.current_group])
-        # 同步更新设置配置
         self.group_widget.save_groups(self.settings)
 
     def record_hotkey_dialog(self, music_path, current_hotkey):
@@ -275,18 +249,24 @@ class MusicPlayerApp(QMainWindow):
                     label.setText(
                         f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成")
             except AttributeError:
-                # 处理特殊按键
                 special_keys = {
-                    keyboard.Key.ctrl_l: 'Ctrl',
-                    keyboard.Key.ctrl_r: 'Ctrl',
-                    keyboard.Key.shift_l: 'Shift',
-                    keyboard.Key.shift_r: 'Shift',
-                    keyboard.Key.alt_l: 'Alt',
-                    keyboard.Key.alt_r: 'Alt',
-                    keyboard.Key.cmd_l: 'Cmd',
-                    keyboard.Key.cmd_r: 'Cmd',
-                    keyboard.Key.enter: 'Enter',
-                    keyboard.Key.esc: 'Esc',
+                    keyboard.Key.ctrl_l: 'ctrl',
+                    keyboard.Key.ctrl_r: 'ctrl',
+                    keyboard.Key.shift_l: 'shift',
+                    keyboard.Key.shift_r: 'shift',
+                    keyboard.Key.alt_l: 'alt',
+                    keyboard.Key.alt_r: 'alt',
+                    keyboard.Key.cmd_l: 'cmd',
+                    keyboard.Key.cmd_r: 'cmd',
+                    keyboard.Key.enter: 'enter',
+                    keyboard.Key.esc: 'esc',
+                    keyboard.Key.up: 'up',
+                    keyboard.Key.down: 'down',
+                    keyboard.Key.left: 'left',
+                    keyboard.Key.right: 'right',
+                    keyboard.Key.space: 'space',
+                    keyboard.Key.tab: 'tab',
+                    keyboard.Key.backspace: 'backspace',
                 }
 
                 if key in special_keys:
@@ -296,8 +276,7 @@ class MusicPlayerApp(QMainWindow):
                         label.setText(
                             f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成")
                 elif hasattr(key, 'name'):
-                    # F1-F12 等功能键
-                    k = key.name.capitalize()
+                    k = key.name.lower()
                     if k not in self.formatted_keys:
                         self.formatted_keys.append(k)
                         label.setText(
@@ -319,7 +298,7 @@ class MusicPlayerApp(QMainWindow):
         listener.stop()
 
         if result == QDialog.Accepted and self.formatted_keys:
-            modifiers = ['Ctrl', 'Shift', 'Alt', 'Cmd']
+            modifiers = ['ctrl', 'shift', 'alt', 'cmd']
             modifier_set = set()
             normal_keys = []
 
@@ -332,13 +311,8 @@ class MusicPlayerApp(QMainWindow):
             ordered_modifiers = sorted(
                 modifier_set, key=lambda x: modifiers.index(x))
             final_keys = ordered_modifiers + normal_keys
-            formatted_parts = []
-            for k in final_keys:
-                if k in ['Enter', 'Ctrl', 'Shift', 'Alt', 'Cmd', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12']:
-                    formatted_parts.append(f"<{k}>")
-                else:
-                    formatted_parts.append(k)
-            formatted_string = "+".join(formatted_parts)
+            
+            formatted_string = "+".join(f"<{k}>" for k in final_keys)
             return formatted_string, True
         else:
             return None, False
@@ -399,7 +373,7 @@ class MusicPlayerApp(QMainWindow):
             # 获取选择的设备
             device_id = self.device_combo.currentData()
             self.last_device_id = device_id
-            self.settings.setValue("last_device_id", device_id)
+            self.settings.set("last_device_id", device_id, save_immediately=True)
 
             # 读取音频文件
             self.data, self.samplerate = sf.read(music_path, dtype='float32')
@@ -481,6 +455,13 @@ class MusicPlayerApp(QMainWindow):
                     self.device_combo.setCurrentIndex(
                         self.device_combo.count() - 1)
 
+    def detect_vbcable(self):
+        devices = sd.query_devices()
+        for i, device in enumerate(devices):
+            if device['max_output_channels'] > 0 and VBCABLE_DEVICE_NAME in device['name']:
+                return i
+        return None
+
     def load_settings(self):
         # 加载设备选择
         for i in range(self.device_combo.count()):
@@ -508,13 +489,15 @@ class MusicPlayerApp(QMainWindow):
 
     def save_settings(self):
         # 保存设备设置
-        self.settings.setValue("last_device_id", self.last_device_id)
+        self.settings.set("last_device_id", self.last_device_id)
 
         # 保存分组和音乐文件
         self.group_widget.save_groups(self.settings)
 
         # 保存快捷键设置
         self.music_list_widget.save_hotkeys(self.settings)
+        # 保存所有设置
+        self.settings.save()
 
     def closeEvent(self, event):
         event.ignore()
@@ -523,26 +506,23 @@ class MusicPlayerApp(QMainWindow):
             "程序仍在运行",
             "点击托盘图标可重新打开窗口",
             QSystemTrayIcon.Information,
-            3000
+            TRAY_MESSAGE_DURATION
         )
 
     def show_window(self):
-        """显示主窗口"""
         self.showNormal()
         self.activateWindow()
 
     def on_tray_activated(self, reason):
-        """托盘图标双击事件"""
         if reason == QSystemTrayIcon.DoubleClick:
             self.show_window()
 
     def start_global_hotkey_listener(self):
         if self.hotkey_listener:
-            # 如果已存在监听器，先停止它
             try:
                 self.hotkey_listener.stop()
-            except:
-                pass
+            except (AttributeError, RuntimeError) as e:
+                log.warning(f"停止快捷键监听器失败: {e}")
             self.hotkey_listener = None
 
         if self.shortcuts:
