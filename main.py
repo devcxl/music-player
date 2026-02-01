@@ -45,6 +45,8 @@ class MusicPlayerApp(QMainWindow):
         self.samplerate = None
         self.current_playing = None
         self.current_group = None
+        self.playback_thread = None
+        self.stop_playback_flag = threading.Event()
 
         self.init_ui()
         self.shortcuts = {}
@@ -403,22 +405,45 @@ class MusicPlayerApp(QMainWindow):
                     channels = 2
                     chunk_size = 1024
                     
+                    # 清除停止标志
+                    self.stop_playback_flag.clear()
+                    
+                    # 创建并启动两个输出流
+                    self.stream = sd.OutputStream(
+                        device=device_id,
+                        samplerate=self.samplerate,
+                        channels=channels
+                    )
+                    self.virtual_stream = sd.OutputStream(
+                        device=self.vbcable_device_id,
+                        samplerate=self.samplerate,
+                        channels=channels
+                    )
+                    
+                    self.stream.start()
+                    self.virtual_stream.start()
+                    
                     # 使用阻塞式写入的双流播放
                     def dual_stream_playback():
                         try:
-                            with sd.OutputStream(device=device_id, samplerate=self.samplerate, channels=channels) as primary_stream, \
-                                 sd.OutputStream(device=self.vbcable_device_id, samplerate=self.samplerate, channels=channels) as virtual_stream:
+                            for i in range(0, len(self.data), chunk_size):
+                                # 检查停止标志
+                                if self.stop_playback_flag.is_set():
+                                    break
                                 
-                                for i in range(0, len(self.data), chunk_size):
-                                    chunk = self.data[i:i+chunk_size]
-                                    
-                                    # 并行写入两个流
-                                    t1 = threading.Thread(target=primary_stream.write, args=(chunk,))
-                                    t2 = threading.Thread(target=virtual_stream.write, args=(chunk,))
+                                chunk = self.data[i:i+chunk_size]
+                                
+                                # 并行写入两个流
+                                try:
+                                    t1 = threading.Thread(target=self.stream.write, args=(chunk,))
+                                    t2 = threading.Thread(target=self.virtual_stream.write, args=(chunk,))
                                     t1.start()
                                     t2.start()
                                     t1.join()
                                     t2.join()
+                                except Exception as e:
+                                    print(f"写入音频数据错误: {e}")
+                                    break
                         except Exception as e:
                             print(f"双流播放错误: {e}")
                         finally:
@@ -426,8 +451,8 @@ class MusicPlayerApp(QMainWindow):
                             self.playback_finished()
                     
                     # 在后台线程中执行双流播放
-                    playback_thread = threading.Thread(target=dual_stream_playback, daemon=True)
-                    playback_thread.start()
+                    self.playback_thread = threading.Thread(target=dual_stream_playback, daemon=True)
+                    self.playback_thread.start()
                     
                     # 更新按钮状态
                     self.play_btn.setText("停止")
@@ -436,6 +461,19 @@ class MusicPlayerApp(QMainWindow):
                     
                 except Exception as e:
                     print(f"虚拟输出失败，降级到单设备播放: {e}")
+                    # 清理已创建的流
+                    if self.stream:
+                        try:
+                            self.stream.close()
+                        except:
+                            pass
+                        self.stream = None
+                    if self.virtual_stream:
+                        try:
+                            self.virtual_stream.close()
+                        except:
+                            pass
+                        self.virtual_stream = None
                     # 降级到单设备播放
                     self._play_single_device(device_id)
             else:
@@ -487,9 +525,14 @@ class MusicPlayerApp(QMainWindow):
         self.play_btn.clicked.connect(self.play_selected_music)
 
     def stop_music(self):
+        self.stop_playback_flag.set()
+        
         if self.stream is not None:
-            self.stream.stop()
-            self.stream.close()
+            try:
+                self.stream.stop()
+                self.stream.close()
+            except:
+                pass
             self.stream = None
             self.current_frame = 0
             self.current_playing = None
@@ -501,8 +544,12 @@ class MusicPlayerApp(QMainWindow):
             except:
                 pass
             self.virtual_stream = None
+        
+        if self.playback_thread is not None:
+            if self.playback_thread.is_alive():
+                self.playback_thread.join(timeout=0.5)
+            self.playback_thread = None
 
-        # 更新按钮状态
         self.play_btn.setText("播放")
         self.play_btn.clicked.disconnect()
         self.play_btn.clicked.connect(self.play_selected_music)
