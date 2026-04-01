@@ -1,0 +1,6 @@
+PyQt5==5.15.11
+pynput==1.8.1
+sounddevice==0.5.5
+soundfile==0.13.1
+pytest==9.0.2
+ruff==0.15.8

@@ -1,4 +1,3 @@
-import sys
 import os
 import sounddevice as sd
 import soundfile as sf
@@ -10,6 +9,7 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QPushButton,
                              QHBoxLayout, QAction, QSplitter,
                              QSizePolicy, QMenu, QSystemTrayIcon, QDialog,
                              QCheckBox)
+import sys
 from PyQt5.QtCore import Qt, QSettings
 from PyQt5.QtGui import QIcon
 from pynput import keyboard
@@ -188,7 +188,6 @@ class MusicPlayerApp(QMainWindow):
                 hotkey = self.music_list_widget.get_hotkey_for_music(
                     music_path)
                 if hotkey and hotkey in self.shortcuts:
-                    self.shortcuts[hotkey][1].deleteLater()
                     del self.shortcuts[hotkey]
 
         self.group_widget.save_groups(self.settings)
@@ -334,8 +333,9 @@ class MusicPlayerApp(QMainWindow):
         if ok:
             # 检查快捷键是否已被占用
             if hotkey and hotkey in self.shortcuts and self.shortcuts[hotkey] != music_path:
+                existing_music_path = self.shortcuts[hotkey]
                 QMessageBox.warning(
-                    self, "警告", f"快捷键 {hotkey} 已被 {os.path.basename(self.shortcuts[hotkey][0])} 占用!")
+                    self, "警告", f"快捷键 {hotkey} 已被 {os.path.basename(existing_music_path)} 占用!")
                 return
 
             # 移除旧的快捷键
@@ -649,12 +649,12 @@ class MusicPlayerApp(QMainWindow):
         if self.hotkey_listener:
             try:
                 self.hotkey_listener.stop()
-            except (AttributeError, RuntimeError) as e:
+            except Exception as e:
                 log.warning(f"停止快捷键监听器失败: {e}")
             self.hotkey_listener = None
 
         if self.shortcuts:
-            log.info("当前注册的快捷键:", self.shortcuts)
+            log.info("当前注册的快捷键: %s", self.shortcuts)
             # 创建新的监听器，并绑定对应的回调函数
             self.hotkey_listener = keyboard.GlobalHotKeys(
                 {hotkey: lambda hk=hotkey: self.toggle_play_music(
