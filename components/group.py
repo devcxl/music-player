@@ -1,9 +1,12 @@
 from PyQt5.QtWidgets import (
-    QVBoxLayout, QWidget,
+    QVBoxLayout,
+    QWidget,
     QMessageBox,
     QListWidget,
     QAction,
-    QAbstractItemView, QMenu,)
+    QAbstractItemView,
+    QMenu,
+)
 from PyQt5.QtCore import Qt, pyqtSignal
 import logging
 
@@ -28,8 +31,7 @@ class MusicGroupWidget(QWidget):
         self.group_list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.group_list.itemClicked.connect(self.on_group_selected)
         self.group_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.group_list.customContextMenuRequested.connect(
-            self.show_group_context_menu)
+        self.group_list.customContextMenuRequested.connect(self.show_group_context_menu)
         layout.addWidget(self.group_list)
 
     def add_group(self, group_name, music_files=None):
@@ -48,8 +50,7 @@ class MusicGroupWidget(QWidget):
             menu = QMenu()
 
             delete_action = QAction("删除分组", self)
-            delete_action.triggered.connect(
-                lambda: self.delete_group(group_name))
+            delete_action.triggered.connect(lambda: self.delete_group(group_name))
 
             menu.addAction(delete_action)
             menu.exec_(self.group_list.mapToGlobal(pos))
@@ -57,9 +58,11 @@ class MusicGroupWidget(QWidget):
     def delete_group(self, group_name):
         if group_name in self.groups:
             reply = QMessageBox.question(
-                self, '确认删除',
+                self,
+                "确认删除",
                 f'确定要删除分组 "{group_name}" 及其所有音乐吗?',
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
             )
 
             if reply == QMessageBox.Yes:
@@ -97,8 +100,7 @@ class MusicGroupWidget(QWidget):
         for i, group_name in enumerate(self.groups.keys()):
             settings.setArrayIndex(i)
             settings.setValue("name", group_name)
-            settings.beginWriteArray(
-                "music_files", len(self.groups[group_name]))
+            settings.beginWriteArray("music_files", len(self.groups[group_name]))
             for j, music_path in enumerate(self.groups[group_name]):
                 settings.setArrayIndex(j)
                 settings.setValue("path", music_path)

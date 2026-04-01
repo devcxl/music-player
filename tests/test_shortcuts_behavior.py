@@ -27,7 +27,10 @@ def test_on_group_deleted_removes_shortcut_without_crashing():
     assert fake_self.current_group is None
     assert fake_self.shortcuts == {}
     assert cleared_music_lists == [[]]
-    assert saved_calls == [("groups", fake_self.settings), ("hotkeys", fake_self.settings)]
+    assert saved_calls == [
+        ("groups", fake_self.settings),
+        ("hotkeys", fake_self.settings),
+    ]
 
 
 def test_set_music_hotkey_duplicate_warning_uses_existing_music_name(monkeypatch):

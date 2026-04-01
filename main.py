@@ -2,15 +2,28 @@ import os
 import sounddevice as sd
 import soundfile as sf
 import numpy as np
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QPushButton,
-                             QVBoxLayout, QWidget, QLabel, QComboBox,
-                             QFileDialog, QMessageBox,
-                             QInputDialog,
-                             QHBoxLayout, QAction, QSplitter,
-                             QSizePolicy, QMenu, QSystemTrayIcon, QDialog,
-                             QCheckBox)
+from PyQt5.QtWidgets import (
+    QApplication,
+    QMainWindow,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+    QLabel,
+    QComboBox,
+    QFileDialog,
+    QMessageBox,
+    QInputDialog,
+    QHBoxLayout,
+    QAction,
+    QSplitter,
+    QSizePolicy,
+    QMenu,
+    QSystemTrayIcon,
+    QDialog,
+    QCheckBox,
+)
 import sys
-from PyQt5.QtCore import Qt, QSettings
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon
 from pynput import keyboard
 import threading
@@ -20,11 +33,16 @@ import utils
 from components.group import MusicGroupWidget
 from components.list import MusicListWidget
 from constants import (
-    APP_NAME, DEFAULT_GROUP_NAME, LOGO_PATH,
-    SUPPORTED_AUDIO_FORMATS, AUDIO_FILE_FILTER,
-    WINDOW_SIZE, TRAY_MESSAGE_DURATION,
-    VBCABLE_DEVICE_NAME, VBCABLE_DOWNLOAD_URL,
-    VIRTUAL_OUTPUT_TOOLTIP_NO_DEVICE
+    APP_NAME,
+    DEFAULT_GROUP_NAME,
+    LOGO_PATH,
+    SUPPORTED_AUDIO_FORMATS,
+    AUDIO_FILE_FILTER,
+    WINDOW_SIZE,
+    TRAY_MESSAGE_DURATION,
+    VBCABLE_DEVICE_NAME,
+    VBCABLE_DOWNLOAD_URL,
+    VIRTUAL_OUTPUT_TOOLTIP_NO_DEVICE,
 )
 
 log = logging.getLogger(__name__)
@@ -88,14 +106,11 @@ class MusicPlayerApp(QMainWindow):
         self.group_widget = MusicGroupWidget()
         self.group_widget.groupSelected.connect(self.on_group_selected)
         self.group_widget.groupDeleted.connect(self.on_group_deleted)
-        self.group_widget.requestMoveMusic.connect(
-            self.on_move_music_requested)
+        self.group_widget.requestMoveMusic.connect(self.on_move_music_requested)
         self.music_list_widget = MusicListWidget()
         self.music_list_widget.shortcutRequested.connect(self.set_music_hotkey)
-        self.music_list_widget.deleteRequested.connect(
-            self.on_delete_music_requested)
-        self.music_list_widget.moveRequested.connect(
-            self.on_move_music_requested)
+        self.music_list_widget.deleteRequested.connect(self.on_delete_music_requested)
+        self.music_list_widget.moveRequested.connect(self.on_move_music_requested)
         self.music_list_widget.playRequested.connect(self.play_music)
 
         if not self.group_widget.get_all_groups():
@@ -106,8 +121,7 @@ class MusicPlayerApp(QMainWindow):
         splitter.setStretchFactor(1, 3)
 
         control_panel = QWidget()
-        control_panel.setSizePolicy(
-            QSizePolicy.Preferred, QSizePolicy.Maximum)
+        control_panel.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         control_layout = QHBoxLayout()
         control_panel.setLayout(control_layout)
 
@@ -115,7 +129,9 @@ class MusicPlayerApp(QMainWindow):
         self.refresh_audio_devices()
 
         self.virtual_output_checkbox = QCheckBox("启用虚拟输出")
-        self.virtual_output_checkbox.stateChanged.connect(self.on_virtual_output_changed)
+        self.virtual_output_checkbox.stateChanged.connect(
+            self.on_virtual_output_changed
+        )
 
         self.play_btn = QPushButton("播放")
         self.play_btn.clicked.connect(self.play_selected_music)
@@ -143,9 +159,7 @@ class MusicPlayerApp(QMainWindow):
     def import_music(self):
         options = QFileDialog.Options()
         files, _ = QFileDialog.getOpenFileNames(
-            self, "选择音乐文件", "",
-            AUDIO_FILE_FILTER,
-            options=options
+            self, "选择音乐文件", "", AUDIO_FILE_FILTER, options=options
         )
 
         if files:
@@ -154,7 +168,8 @@ class MusicPlayerApp(QMainWindow):
                 self.current_group = DEFAULT_GROUP_NAME
             self.group_widget.groups[self.current_group].extend(files)
             self.music_list_widget.set_music_files(
-                self.group_widget.groups[self.current_group])
+                self.group_widget.groups[self.current_group]
+            )
             self.group_widget.save_groups(self.settings)
 
     def import_music_dir(self):
@@ -185,8 +200,7 @@ class MusicPlayerApp(QMainWindow):
 
         if group_name in self.group_widget.groups:
             for music_path in self.group_widget.groups[group_name]:
-                hotkey = self.music_list_widget.get_hotkey_for_music(
-                    music_path)
+                hotkey = self.music_list_widget.get_hotkey_for_music(music_path)
                 if hotkey and hotkey in self.shortcuts:
                     del self.shortcuts[hotkey]
 
@@ -198,7 +212,8 @@ class MusicPlayerApp(QMainWindow):
             if music_path in self.group_widget.groups[self.current_group]:
                 self.group_widget.groups[self.current_group].remove(music_path)
                 self.music_list_widget.set_music_files(
-                    self.group_widget.groups[self.current_group])
+                    self.group_widget.groups[self.current_group]
+                )
 
                 hotkey = self.music_list_widget.get_hotkey_for_music(music_path)
                 if hotkey and hotkey in self.shortcuts:
@@ -211,24 +226,24 @@ class MusicPlayerApp(QMainWindow):
         if not self.current_group:
             return
 
-        groups = [g for g in self.group_widget.get_all_groups() if g !=
-                  self.current_group]
+        groups = [
+            g for g in self.group_widget.get_all_groups() if g != self.current_group
+        ]
 
         if not groups:
             QMessageBox.information(self, "提示", "没有其他分组可供移动")
             return
 
         group_name, ok = QInputDialog.getItem(
-            self, "移动到分组",
-            "选择目标分组:",
-            groups, 0, False
+            self, "移动到分组", "选择目标分组:", groups, 0, False
         )
 
         if ok and group_name:
             self.group_widget.groups[self.current_group].remove(music_path)
             self.group_widget.groups[group_name].append(music_path)
             self.music_list_widget.set_music_files(
-                self.group_widget.groups[self.current_group])
+                self.group_widget.groups[self.current_group]
+            )
         self.group_widget.save_groups(self.settings)
 
     def record_hotkey_dialog(self, music_path, current_hotkey):
@@ -240,7 +255,8 @@ class MusicPlayerApp(QMainWindow):
         self.formatted_keys = []
 
         label = QLabel(
-            f"正在录制快捷键...\n请按下任意组合键后点击 确定 或按 Enter 确认\n当前快捷键: {current_hotkey or '无'}")
+            f"正在录制快捷键...\n请按下任意组合键后点击 确定 或按 Enter 确认\n当前快捷键: {current_hotkey or '无'}"
+        )
         layout.addWidget(label)
 
         confirm_btn = QPushButton("确定")
@@ -257,26 +273,27 @@ class MusicPlayerApp(QMainWindow):
                     self.keys_pressed.append(char_key)
                     self.formatted_keys.append(char_key)
                     label.setText(
-                        f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成")
+                        f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成"
+                    )
             except AttributeError:
                 special_keys = {
-                    keyboard.Key.ctrl_l: 'ctrl',
-                    keyboard.Key.ctrl_r: 'ctrl',
-                    keyboard.Key.shift_l: 'shift',
-                    keyboard.Key.shift_r: 'shift',
-                    keyboard.Key.alt_l: 'alt',
-                    keyboard.Key.alt_r: 'alt',
-                    keyboard.Key.cmd_l: 'cmd',
-                    keyboard.Key.cmd_r: 'cmd',
-                    keyboard.Key.enter: 'enter',
-                    keyboard.Key.esc: 'esc',
-                    keyboard.Key.up: 'up',
-                    keyboard.Key.down: 'down',
-                    keyboard.Key.left: 'left',
-                    keyboard.Key.right: 'right',
-                    keyboard.Key.space: 'space',
-                    keyboard.Key.tab: 'tab',
-                    keyboard.Key.backspace: 'backspace',
+                    keyboard.Key.ctrl_l: "ctrl",
+                    keyboard.Key.ctrl_r: "ctrl",
+                    keyboard.Key.shift_l: "shift",
+                    keyboard.Key.shift_r: "shift",
+                    keyboard.Key.alt_l: "alt",
+                    keyboard.Key.alt_r: "alt",
+                    keyboard.Key.cmd_l: "cmd",
+                    keyboard.Key.cmd_r: "cmd",
+                    keyboard.Key.enter: "enter",
+                    keyboard.Key.esc: "esc",
+                    keyboard.Key.up: "up",
+                    keyboard.Key.down: "down",
+                    keyboard.Key.left: "left",
+                    keyboard.Key.right: "right",
+                    keyboard.Key.space: "space",
+                    keyboard.Key.tab: "tab",
+                    keyboard.Key.backspace: "backspace",
                 }
 
                 if key in special_keys:
@@ -284,13 +301,15 @@ class MusicPlayerApp(QMainWindow):
                     if k not in self.formatted_keys:
                         self.formatted_keys.append(k)
                         label.setText(
-                            f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成")
-                elif hasattr(key, 'name'):
+                            f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成"
+                        )
+                elif hasattr(key, "name"):
                     k = key.name.lower()
                     if k not in self.formatted_keys:
                         self.formatted_keys.append(k)
                         label.setText(
-                            f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成")
+                            f"已记录: {'+'.join(self.formatted_keys)}\n点击 确定 或按 Enter 完成"
+                        )
 
         def on_release(key):
             if key == keyboard.Key.enter:
@@ -301,14 +320,15 @@ class MusicPlayerApp(QMainWindow):
                 return False
 
         listener = keyboard.Listener(
-            on_press=on_press, on_release=on_release, daemon=True)
+            on_press=on_press, on_release=on_release, daemon=True
+        )
         listener.start()
 
         result = dialog.exec_()
         listener.stop()
 
         if result == QDialog.Accepted and self.formatted_keys:
-            modifiers = ['ctrl', 'shift', 'alt', 'cmd']
+            modifiers = ["ctrl", "shift", "alt", "cmd"]
             modifier_set = set()
             normal_keys = []
 
@@ -318,10 +338,9 @@ class MusicPlayerApp(QMainWindow):
                 else:
                     normal_keys.append(k)
 
-            ordered_modifiers = sorted(
-                modifier_set, key=lambda x: modifiers.index(x))
+            ordered_modifiers = sorted(modifier_set, key=lambda x: modifiers.index(x))
             final_keys = ordered_modifiers + normal_keys
-            
+
             formatted_string = "+".join(f"<{k}>" for k in final_keys)
             return formatted_string, True
         else:
@@ -332,10 +351,17 @@ class MusicPlayerApp(QMainWindow):
 
         if ok:
             # 检查快捷键是否已被占用
-            if hotkey and hotkey in self.shortcuts and self.shortcuts[hotkey] != music_path:
+            if (
+                hotkey
+                and hotkey in self.shortcuts
+                and self.shortcuts[hotkey] != music_path
+            ):
                 existing_music_path = self.shortcuts[hotkey]
                 QMessageBox.warning(
-                    self, "警告", f"快捷键 {hotkey} 已被 {os.path.basename(existing_music_path)} 占用!")
+                    self,
+                    "警告",
+                    f"快捷键 {hotkey} 已被 {os.path.basename(existing_music_path)} 占用!",
+                )
                 return
 
             # 移除旧的快捷键
@@ -351,7 +377,7 @@ class MusicPlayerApp(QMainWindow):
             else:
                 # 清除快捷键
                 self.music_list_widget.set_hotkey(music_path, "")
-            
+
             # 重新启动全局快捷键监听器
             self.start_global_hotkey_listener()
 
@@ -387,7 +413,7 @@ class MusicPlayerApp(QMainWindow):
             self.settings.set("last_device_id", device_id, save_immediately=True)
 
             # 读取音频文件
-            self.data, self.samplerate = sf.read(music_path, dtype='float32')
+            self.data, self.samplerate = sf.read(music_path, dtype="float32")
             self.current_frame = 0
             self.current_playing = music_path
 
@@ -401,28 +427,26 @@ class MusicPlayerApp(QMainWindow):
                     # 确保立体声（VB-Cable 要求）
                     if self.data.shape[1] == 1:
                         self.data = np.tile(self.data, (1, 2))
-                    
+
                     channels = 2
                     chunk_size = 1024
-                    
+
                     # 清除停止标志
                     self.stop_playback_flag.clear()
-                    
+
                     # 创建并启动两个输出流
                     self.stream = sd.OutputStream(
-                        device=device_id,
-                        samplerate=self.samplerate,
-                        channels=channels
+                        device=device_id, samplerate=self.samplerate, channels=channels
                     )
                     self.virtual_stream = sd.OutputStream(
                         device=self.vbcable_device_id,
                         samplerate=self.samplerate,
-                        channels=channels
+                        channels=channels,
                     )
-                    
+
                     self.stream.start()
                     self.virtual_stream.start()
-                    
+
                     # 使用阻塞式写入的双流播放
                     def dual_stream_playback():
                         try:
@@ -430,13 +454,17 @@ class MusicPlayerApp(QMainWindow):
                                 # 检查停止标志
                                 if self.stop_playback_flag.is_set():
                                     break
-                                
-                                chunk = self.data[i:i+chunk_size]
-                                
+
+                                chunk = self.data[i : i + chunk_size]
+
                                 # 并行写入两个流
                                 try:
-                                    t1 = threading.Thread(target=self.stream.write, args=(chunk,))
-                                    t2 = threading.Thread(target=self.virtual_stream.write, args=(chunk,))
+                                    t1 = threading.Thread(
+                                        target=self.stream.write, args=(chunk,)
+                                    )
+                                    t2 = threading.Thread(
+                                        target=self.virtual_stream.write, args=(chunk,)
+                                    )
                                     t1.start()
                                     t2.start()
                                     t1.join()
@@ -449,29 +477,31 @@ class MusicPlayerApp(QMainWindow):
                         finally:
                             # 播放完成后的清理
                             self.playback_finished()
-                    
+
                     # 在后台线程中执行双流播放
-                    self.playback_thread = threading.Thread(target=dual_stream_playback, daemon=True)
+                    self.playback_thread = threading.Thread(
+                        target=dual_stream_playback, daemon=True
+                    )
                     self.playback_thread.start()
-                    
+
                     # 更新按钮状态
                     self.play_btn.setText("停止")
                     self.play_btn.clicked.disconnect()
                     self.play_btn.clicked.connect(self.stop_music)
-                    
+
                 except Exception as e:
                     print(f"虚拟输出失败，降级到单设备播放: {e}")
                     # 清理已创建的流
                     if self.stream:
                         try:
                             self.stream.close()
-                        except:
+                        except Exception:
                             pass
                         self.stream = None
                     if self.virtual_stream:
                         try:
                             self.virtual_stream.close()
-                        except:
+                        except Exception:
                             pass
                         self.virtual_stream = None
                     # 降级到单设备播放
@@ -483,16 +513,19 @@ class MusicPlayerApp(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "错误", f"播放音乐时出错:\n{str(e)}")
             self.current_playing = None
-    
+
     def _play_single_device(self, device_id):
         """单设备播放（使用 callback 模式）"""
+
         # 定义回调函数
         def callback(outdata, frames, time, status):
             if status:
                 print(status)
 
             chunksize = min(len(self.data) - self.current_frame, frames)
-            outdata[:chunksize] = self.data[self.current_frame:self.current_frame + chunksize]
+            outdata[:chunksize] = self.data[
+                self.current_frame : self.current_frame + chunksize
+            ]
 
             if chunksize < frames:
                 outdata[chunksize:] = 0
@@ -506,7 +539,7 @@ class MusicPlayerApp(QMainWindow):
             samplerate=self.samplerate,
             channels=self.data.shape[1],
             callback=callback,
-            finished_callback=self.playback_finished
+            finished_callback=self.playback_finished,
         )
 
         self.stream.start()
@@ -526,12 +559,12 @@ class MusicPlayerApp(QMainWindow):
 
     def stop_music(self):
         self.stop_playback_flag.set()
-        
+
         if self.stream is not None:
             try:
                 self.stream.stop()
                 self.stream.close()
-            except:
+            except Exception:
                 pass
             self.stream = None
             self.current_frame = 0
@@ -541,10 +574,10 @@ class MusicPlayerApp(QMainWindow):
             try:
                 self.virtual_stream.stop()
                 self.virtual_stream.close()
-            except:
+            except Exception:
                 pass
             self.virtual_stream = None
-        
+
         if self.playback_thread is not None:
             if self.playback_thread.is_alive():
                 self.playback_thread.join(timeout=0.5)
@@ -561,19 +594,21 @@ class MusicPlayerApp(QMainWindow):
 
         for i, device in enumerate(devices):
             # 只显示输出设备
-            if device['max_output_channels'] > 0:
+            if device["max_output_channels"] > 0:
                 is_default = "(默认设备)" if i == default_output else ""
                 self.device_combo.addItem(f"{device['name']} {is_default}", i)
 
                 # 如果是上次选择的设备，设置为选中
                 if i == self.last_device_id:
-                    self.device_combo.setCurrentIndex(
-                        self.device_combo.count() - 1)
+                    self.device_combo.setCurrentIndex(self.device_combo.count() - 1)
 
     def detect_vbcable(self):
         devices = sd.query_devices()
         for i, device in enumerate(devices):
-            if device['max_output_channels'] > 0 and VBCABLE_DEVICE_NAME in device['name']:
+            if (
+                device["max_output_channels"] > 0
+                and VBCABLE_DEVICE_NAME in device["name"]
+            ):
                 return i
         return None
 
@@ -586,7 +621,9 @@ class MusicPlayerApp(QMainWindow):
         self.vbcable_device_id = self.detect_vbcable()
         if self.vbcable_device_id is not None:
             self.virtual_output_checkbox.setEnabled(True)
-            self.virtual_output_checkbox.setToolTip("将音频同时输出到 VB-Cable 虚拟设备")
+            self.virtual_output_checkbox.setToolTip(
+                "将音频同时输出到 VB-Cable 虚拟设备"
+            )
         else:
             self.virtual_output_checkbox.setEnabled(False)
             self.virtual_output_checkbox.setToolTip(
@@ -594,7 +631,9 @@ class MusicPlayerApp(QMainWindow):
             )
 
         virtual_output = self.settings.get("virtual_output_enabled", False)
-        self.virtual_output_enabled = virtual_output and (self.vbcable_device_id is not None)
+        self.virtual_output_enabled = virtual_output and (
+            self.vbcable_device_id is not None
+        )
         self.virtual_output_checkbox.setChecked(self.virtual_output_enabled)
 
         self.group_widget.load_groups(self.settings)
@@ -612,8 +651,10 @@ class MusicPlayerApp(QMainWindow):
             self.on_group_selected(groups[0])
 
     def on_virtual_output_changed(self, state):
-        self.virtual_output_enabled = (state == Qt.Checked)
-        self.settings.set("virtual_output_enabled", self.virtual_output_enabled, save_immediately=True)
+        self.virtual_output_enabled = state == Qt.Checked
+        self.settings.set(
+            "virtual_output_enabled", self.virtual_output_enabled, save_immediately=True
+        )
 
     def save_settings(self):
         # 保存设备设置
@@ -634,7 +675,7 @@ class MusicPlayerApp(QMainWindow):
             "程序仍在运行",
             "点击托盘图标可重新打开窗口",
             QSystemTrayIcon.Information,
-            TRAY_MESSAGE_DURATION
+            TRAY_MESSAGE_DURATION,
         )
 
     def show_window(self):
@@ -657,10 +698,11 @@ class MusicPlayerApp(QMainWindow):
             log.info("当前注册的快捷键: %s", self.shortcuts)
             # 创建新的监听器，并绑定对应的回调函数
             self.hotkey_listener = keyboard.GlobalHotKeys(
-                {hotkey: lambda hk=hotkey: self.toggle_play_music(
-                    self.shortcuts[hk]) for hotkey in self.shortcuts}
+                {
+                    hotkey: lambda hk=hotkey: self.toggle_play_music(self.shortcuts[hk])
+                    for hotkey in self.shortcuts
+                }
             )
-            
 
             def for_thread():
                 with self.hotkey_listener:

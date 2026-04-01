@@ -4,7 +4,7 @@ DEFAULT_GROUP_NAME = "默认分组"
 
 LOGO_PATH = "assert/logo.png"
 
-SUPPORTED_AUDIO_FORMATS = ('.mp3', '.wav', '.flac', '.ogg', '.aiff')
+SUPPORTED_AUDIO_FORMATS = (".mp3", ".wav", ".flac", ".ogg", ".aiff")
 
 AUDIO_FILE_FILTER = "音频文件 (*.mp3 *.wav *.flac *.ogg *.aiff)"
 

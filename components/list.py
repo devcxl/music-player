@@ -1,10 +1,15 @@
 import os
-from PyQt5.QtWidgets import (QPushButton,
-                             QVBoxLayout, QWidget, QLabel,
-
-                             QListWidget, QListWidgetItem,
-                             QHBoxLayout,  QAction,
-                             QMenu)
+from PyQt5.QtWidgets import (
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QHBoxLayout,
+    QAction,
+    QMenu,
+)
 from PyQt5.QtCore import Qt, pyqtSignal
 import logging
 
@@ -29,13 +34,12 @@ class MusicListWidget(QWidget):
 
         self.music_list = QListWidget()
         self.music_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.music_list.customContextMenuRequested.connect(
-            self.show_music_context_menu)
+        self.music_list.customContextMenuRequested.connect(self.show_music_context_menu)
         self.music_list.itemDoubleClicked.connect(self.on_item_double_clicked)
         layout.addWidget(self.music_list)
 
     def on_item_double_clicked(self, item):
-        '''双击播放'''
+        """双击播放"""
         index = self.music_list.row(item)
         music_path = self.music_files[index]
         self.playRequested.emit(music_path)
@@ -49,8 +53,7 @@ class MusicListWidget(QWidget):
             menu = QMenu()
 
             delete_action = QAction("删除音乐", self)
-            delete_action.triggered.connect(
-                lambda: self.delete_music(music_path))
+            delete_action.triggered.connect(lambda: self.delete_music(music_path))
 
             move_action = QAction("移动到其他分组", self)
             move_action.triggered.connect(lambda: self.move_music(music_path))
@@ -89,9 +92,13 @@ class MusicListWidget(QWidget):
                     break
 
             btn = QPushButton(
-                "快捷键" + (f" ({current_hotkey})" if current_hotkey else ""))
+                "快捷键" + (f" ({current_hotkey})" if current_hotkey else "")
+            )
             btn.clicked.connect(
-                lambda _, mp=music_path, hk=current_hotkey: self.shortcutRequested.emit(mp, hk))
+                lambda _, mp=music_path, hk=current_hotkey: self.shortcutRequested.emit(
+                    mp, hk
+                )
+            )
             layout.addWidget(label)
             layout.addWidget(btn)
             layout.setStretch(0, 1)
